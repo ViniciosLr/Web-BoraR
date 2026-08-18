@@ -10,9 +10,16 @@ import {
   Loader,
   MapPin,
   Tags,
+  X,
 } from 'lucide-react';
+import { createClient } from '@supabase/supabase-js';
 
 import { PublicHeader } from '../components/layout/PublicHeader';
+
+// Inicialize o cliente do Supabase
+const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
+const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
+const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
 export function Register() {
   const [formData, setFormData] = useState({
@@ -27,6 +34,7 @@ export function Register() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
+  const [showTermsModal, setShowTermsModal] = useState(false);
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -60,36 +68,34 @@ export function Register() {
     )}-${cleaned.slice(7, 11)}`;
   };
 
-  const formatCNPJ = (value: string) => {
+  // Formata automaticamente como CPF (11 dígitos) ou CNPJ (14 dígitos)
+  const formatCnpjOrCpf = (value: string) => {
     const cleaned = value.replace(/\D/g, '');
 
-    if (cleaned.length <= 2) return cleaned;
+    // Se for CPF (até 11 dígitos)
+    if (cleaned.length <= 11) {
+      if (cleaned.length <= 3) return cleaned;
+      if (cleaned.length <= 6) {
+        return `${cleaned.slice(0, 3)}.${cleaned.slice(3)}`;
+      }
+      if (cleaned.length <= 9) {
+        return `${cleaned.slice(0, 3)}.${cleaned.slice(3, 6)}.${cleaned.slice(6)}`;
+      }
+      return `${cleaned.slice(0, 3)}.${cleaned.slice(3, 6)}.${cleaned.slice(6, 9)}-${cleaned.slice(9, 11)}`;
+    }
 
+    // Se for CNPJ (até 14 dígitos)
+    if (cleaned.length <= 2) return cleaned;
     if (cleaned.length <= 5) {
       return `${cleaned.slice(0, 2)}.${cleaned.slice(2)}`;
     }
-
     if (cleaned.length <= 8) {
-      return `${cleaned.slice(0, 2)}.${cleaned.slice(
-        2,
-        5
-      )}.${cleaned.slice(5)}`;
+      return `${cleaned.slice(0, 2)}.${cleaned.slice(2, 5)}.${cleaned.slice(5)}`;
     }
-
     if (cleaned.length <= 12) {
-      return `${cleaned.slice(0, 2)}.${cleaned.slice(
-        2,
-        5
-      )}.${cleaned.slice(5, 8)}/${cleaned.slice(8)}`;
+      return `${cleaned.slice(0, 2)}.${cleaned.slice(2, 5)}.${cleaned.slice(5, 8)}/${cleaned.slice(8)}`;
     }
-
-    return `${cleaned.slice(0, 2)}.${cleaned.slice(
-      2,
-      5
-    )}.${cleaned.slice(5, 8)}/${cleaned.slice(
-      8,
-      12
-    )}-${cleaned.slice(12, 14)}`;
+    return `${cleaned.slice(0, 2)}.${cleaned.slice(2, 5)}.${cleaned.slice(5, 8)}/${cleaned.slice(8, 12)}-${cleaned.slice(12, 14)}`;
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -99,31 +105,30 @@ export function Register() {
     setError('');
 
     try {
-      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-      const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
-
-      if (!supabaseUrl || !supabaseKey) {
-        throw new Error('Variáveis de ambiente não configuradas');
+      if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+        throw new Error('Variáveis de ambiente do Supabase não configuradas');
       }
 
-      const apiUrl = `${supabaseUrl}/functions/v1/submit_partner_request`;
+      // Insere diretamente na tabela partner_requests do seu Supabase
+      const { error: insertError } = await supabase
+        .from('partner_requests')
+        .insert([
+          {
+            owner_name: formData.owner_name,
+            phone: formData.phone,
+            cnpj: formData.cnpj,
+            business_name: formData.business_name,
+            city: formData.city,
+            category: formData.category,
+            status: 'pending',
+          },
+        ]);
 
-      const response = await fetch(apiUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${supabaseKey}`,
-          'X-Client-Info': 'supabase-js/2.57.4',
-        },
-        body: JSON.stringify(formData),
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        setError(data.error || 'Erro ao enviar formulário');
-        setLoading(false);
-        return;
+      if (insertError) {
+        if (insertError.code === '23505') {
+          throw new Error('Este CNPJ ou CPF já possui uma solicitação cadastrada.');
+        }
+        throw new Error(insertError.message || 'Erro ao salvar no banco de dados');
       }
 
       setSuccess(true);
@@ -136,9 +141,9 @@ export function Register() {
         city: '',
         category: '',
       });
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
-      setError('Erro ao conectar com o servidor. Tente novamente.');
+      setError(err.message || 'Erro ao conectar com o servidor. Tente novamente.');
     } finally {
       setLoading(false);
     }
@@ -161,6 +166,13 @@ export function Register() {
               <h1 className="text-3xl font-bold text-gray-900 text-center mb-4">
                 Solicitação Enviada com Sucesso!
               </h1>
+
+              {/* Alerta na própria página conforme solicitado */}
+              <div className="bg-amber-50 border border-amber-200 rounded-xl p-5 mb-6 text-center shadow-sm">
+                <p className="text-amber-800 font-bold text-base">
+                  Seus dados foram enviados com sucesso! Em breve nossa equipe entra em contato com vocês para te orientar.
+                </p>
+              </div>
 
               <div className="bg-green-50 border border-green-200 rounded-xl p-6 mb-8">
                 <p className="text-green-700 font-semibold mb-4">
@@ -313,10 +325,10 @@ export function Register() {
                     </div>
                   </div>
 
-                  {/* CNPJ */}
+                  {/* CNPJ ou CPF */}
                   <div>
                     <label className="block text-sm font-semibold text-gray-900 mb-2">
-                      CNPJ do Comércio *
+                      CNPJ ou CPF do Comerciante *
                     </label>
 
                     <div className="relative">
@@ -325,7 +337,7 @@ export function Register() {
                       <input
                         type="text"
                         name="cnpj"
-                        value={formatCNPJ(formData.cnpj)}
+                        value={formatCnpjOrCpf(formData.cnpj)}
                         onChange={(e) =>
                           setFormData((prev) => ({
                             ...prev,
@@ -335,7 +347,7 @@ export function Register() {
                           }))
                         }
                         required
-                        placeholder="00.000.000/0000-00"
+                        placeholder="000.000.000-00 ou 00.000.000/0000-00"
                         maxLength={18}
                         className="w-full pl-12 border border-gray-300 rounded-lg px-4 py-3 focus:outline-none focus:ring-2 focus:ring-orange-500 focus:border-transparent transition-all"
                       />
@@ -414,8 +426,14 @@ export function Register() {
                   </button>
 
                   <p className="text-xs text-gray-500 text-center">
-                    Ao enviar, você concorda com nossos Termos de Uso e Política
-                    de Privacidade
+                    Ao enviar, você concorda com nossos{' '}
+                    <button
+                      type="button"
+                      onClick={() => setShowTermsModal(true)}
+                      className="text-orange-600 hover:underline font-semibold focus:outline-none"
+                    >
+                      Termos de Uso e Política de Privacidade
+                    </button>
                   </p>
                 </form>
               </div>
@@ -433,6 +451,69 @@ export function Register() {
           )}
         </div>
       </div>
+
+      {/* Modal de Termos de Uso e LGPD / SWT */}
+      {showTermsModal && (
+        <div className="fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-2xl w-full max-w-2xl max-h-[85vh] flex flex-col shadow-2xl overflow-hidden animate-fadeIn">
+            {/* Cabeçalho do Modal */}
+            <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 bg-gray-50">
+              <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
+                <FileText className="w-5 h-5 text-orange-500" />
+                Termos de Uso e Política de Privacidade — SWT
+              </h2>
+              <button
+                onClick={() => setShowTermsModal(false)}
+                className="text-gray-400 hover:text-gray-600 transition-colors p-1 rounded-full hover:bg-gray-200"
+              >
+                <X className="w-6 h-6" />
+              </button>
+            </div>
+
+            {/* Conteúdo dos Termos */}
+            <div className="p-6 overflow-y-auto space-y-4 text-sm text-gray-600 leading-relaxed">
+              <p>
+                Bem-vindo aos Termos de Uso da plataforma <strong>BoraRangar</strong>, operada e de propriedade exclusiva da empresa <strong>SWT</strong> ("Proprietária da Plataforma").
+              </p>
+
+              <h3 className="font-bold text-gray-900 mt-3">1. Objeto e Natureza da Plataforma</h3>
+              <p>
+                A SWT fornece a infraestrutura tecnológica para o funcionamento do ecossistema BoraRangar (comércios, clientes e entregadores). O preenchimento do formulário de parceria representa uma manifestação legítima de interesse comercial por parte do estabelecimento.
+              </p>
+
+              <h3 className="font-bold text-gray-900 mt-3">2. Garantias e Compromissos com o Comerciante</h3>
+              <p>
+                A SWT compromete-se a envidar seus melhores esforços técnicos para garantir a estabilidade, segurança e disponibilidade operacional da plataforma, prezando pela integridade dos registros armazenados em banco de dados seguro.
+              </p>
+
+              <h3 className="font-bold text-gray-900 mt-3">3. Limitação de Responsabilidade por Dados Sensíveis (Isenção da SWT)</h3>
+              <p className="bg-amber-50 border border-amber-200 p-3 rounded-xl text-amber-900">
+                <strong>IMPORTANTE:</strong> A empresa <strong>SWT</strong>, na qualidade de Proprietária da Plataforma, atua estritamente como provedora de soluções tecnológicas. <strong>A SWT exime-se expressamente de qualquer responsabilidade civil, administrativa ou criminal decorrente de vazamento de dados sensíveis, invasões cibernéticas maliciosas (ataques de <em>hackers</em>), falhas de conexão de rede de responsabilidade de terceiros, ou pelo uso indevido, compartilhamento de senhas e negligência operacional cometidos pelo próprio Comerciante ou por seus operadores.</strong>
+              </p>
+
+              <h3 className="font-bold text-gray-900 mt-3">4. Proteção de Dados e LGPD</h3>
+              <p>
+                Os dados fornecidos (como CNPJ/CPF, telefone e nome do responsável) são coletados com o único e exclusivo propósito de validação de parceria, contato comercial e prestação de suporte operacional inicial, em estrita conformidade com a Lei Geral de Proteção de Dados (LGPD).
+              </p>
+
+              <h3 className="font-bold text-gray-900 mt-3">5. Foro e Legislação Aplicável</h3>
+              <p>
+                Estes termos são regidos pelas leis da República Federativa do Brasil. Fica eleito o foro da comarca da sede da empresa SWT para dirimir quaisquer dúvidas ou litígios decorrentes deste instrumento.
+              </p>
+            </div>
+
+            {/* Rodapé do Modal */}
+            <div className="px-6 py-4 border-t border-gray-100 bg-gray-50 flex justify-end">
+              <button
+                onClick={() => setShowTermsModal(false)}
+                className="px-5 py-2.5 bg-orange-500 hover:bg-orange-600 text-white font-bold rounded-xl text-sm transition-colors"
+              >
+                Entendido e Concordo
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -21,8 +21,12 @@ import { StatusPage } from './pages/StatusPage';
 import { SobrePage } from './pages/SobrePage';
 import { PlanosCommerceConfig } from './pages/admin/PlanosCommerceConfig';
 import { MinhaAssinatura } from './pages/MinhaAssinatura';
+import { RenovarAssinatura } from './pages/RenovarAssinatura'; // 👈 IMPORTADO AQUI
 import { PaymentMethod } from './pages/PaymentMethod';
 import { useAuth } from './contexts/AuthContext';
+// IMPORTAÇÕES DAS PÁGINAS DE CUPONS - CORRIGIDAS
+import { CouponsMerchantsPage } from './pages/Couponsmerchantspage'; 
+import { CouponsAdminPage } from './pages/admin/Couponsadminpage';
 
 function App() {
   return (
@@ -90,11 +94,29 @@ function App() {
             </ProtectedRoute>
           } />
 
+          {/* ROTA PARA RENOVAR ASSINATURA (EM BREVE) */}
+          <Route path="/renovar-assinatura" element={
+            <ProtectedRoute requiredRoles={['comerciante']}>
+              <Layout>
+                <RenovarAssinatura />
+              </Layout>
+            </ProtectedRoute>
+          } />
+
           {/* ROTA DE PLANOS PARA COMERCIANTES LOGADOS (dentro do app) */}
           <Route path="/app/planos" element={
             <ProtectedRoute requiredRoles={['comerciante']}>
               <Layout>
                 <PlanosPage />
+              </Layout>
+            </ProtectedRoute>
+          } />
+
+          {/* NOVA ROTA - CUPONS PARA COMERCIANTE */}
+          <Route path="/app/cupons" element={
+            <ProtectedRoute requiredRoles={['comerciante']}>
+              <Layout>
+                <CouponsMerchantsPage />
               </Layout>
             </ProtectedRoute>
           } />
@@ -149,6 +171,15 @@ function App() {
             </ProtectedRoute>
           } />
 
+          {/* NOVA ROTA - CUPONS PARA ADMIN */}
+          <Route path="/admin/cupons" element={
+            <ProtectedRoute requiredRoles={['admin']}>
+              <Layout>
+                <CouponsAdminPage />
+              </Layout>
+            </ProtectedRoute>
+          } />
+
           <Route path="/unauthorized" element={
             <div className="min-h-screen flex items-center justify-center bg-gray-50">
               <div className="text-center">
@@ -171,25 +202,19 @@ function App() {
   );
 }
 
-// Componente que decide qual dashboard mostrar baseado no papel do usuário
 function RoleBasedDashboard() {
   const { user } = useAuth();
-  
   if (user?.role === 'admin') {
     return <AdminDashboard />;
   }
-  
   return <Dashboard />;
 }
 
-// Componente que decide qual página de pedidos mostrar baseado no papel do usuário
 function RoleBasedOrders() {
   const { user } = useAuth();
-  
   if (user?.role === 'admin') {
     return <OrdersList />;
   }
-  
   return <Orders />;
 }
 

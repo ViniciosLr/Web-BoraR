@@ -17,6 +17,7 @@ export function useOrderPrint() {
     try {
       // Criar elemento temporário para impressão
       const printElement = document.createElement('div');
+      printElement.id = 'print-receipt';
       printElement.innerHTML = generatePrintHTML(order, commerce, copies);
       
       // Adicionar ao DOM temporariamente
@@ -28,7 +29,8 @@ export function useOrderPrint() {
       // Imprimir
       window.print();
 
-      // Remover elemento temporário
+      // Remover elemento temporário após a impressão
+      await new Promise(resolve => setTimeout(resolve, 500));
       document.body.removeChild(printElement);
     } catch (error) {
       console.error('Erro ao imprimir:', error);
@@ -70,6 +72,13 @@ export function useOrderPrint() {
       return statusLabels[status] || status;
     };
 
+    // Verificar status da automação de motoboy
+    const isDeliveryAutomationEnabled = checkDeliveryAutomation(commerce);
+
+    const automationStatusLabel = isDeliveryAutomationEnabled 
+      ? '🛵 Automação: ATIVADA' 
+      : '🛵 Automação: MANUAL';
+
     const receiptContent = `
       <div class="receipt">
         <!-- Cabeçalho -->
@@ -85,13 +94,22 @@ export function useOrderPrint() {
           <p><strong>PEDIDO #${order.id.slice(0, 8).toUpperCase()}</strong></p>
           <p>Data: ${formatDate(order.created_at)}</p>
           <p>Status: ${getStatusLabel(order.status)}</p>
+          ${order.accepted_at ? `<p>Aceito: ${formatDate(order.accepted_at)}</p>` : ''}
+          ${order.ready_at ? `<p>Pronto: ${formatDate(order.ready_at)}</p>` : ''}
+          ${order.completed_at ? `<p>Finalizado: ${formatDate(order.completed_at)}</p>` : ''}
+          <div class="separator">--------------------------------</div>
+        </div>
+
+        <!-- Status da Automação -->
+        <div class="automation-info">
+          <p>${automationStatusLabel}</p>
           <div class="separator">--------------------------------</div>
         </div>
 
         <!-- Cliente -->
         <div class="customer-info">
           <p><strong>CLIENTE:</strong></p>
-          <p>${order.customer?.name || 'Cliente não identificado'}</p>
+          <p>${order.customer?.name || order.customer_name || 'Cliente não identificado'}</p>
           <p>${order.customer?.phone || ''}</p>
           <div class="separator">--------------------------------</div>
         </div>
@@ -100,6 +118,8 @@ export function useOrderPrint() {
         <div class="delivery-info">
           <p><strong>ENDEREÇO DE ENTREGA:</strong></p>
           <p>${order.delivery_address}</p>
+          ${order.delivery_bairro ? `<p>Bairro: ${order.delivery_bairro}</p>` : ''}
+          ${order.distance_km ? `<p>Distância: ${order.distance_km} km</p>` : ''}
           <div class="separator">--------------------------------</div>
         </div>
 
@@ -110,11 +130,12 @@ export function useOrderPrint() {
             ? order.product_items.map((item: any) => `
               <div class="item">
                 <div class="item-line">
-                  <span class="item-name">${item.name}</span>
+                  <span class="item-name">${item.quantity}x ${item.name}</span>
                 </div>
+                ${item.observations ? `<div class="item-obs">Obs: ${item.observations}</div>` : ''}
                 <div class="item-details">
-                  <span>${item.quantity}x ${formatCurrency(item.price)}</span>
-                  <span class="item-total">${formatCurrency(item.total)}</span>
+                  <span>Preço unit.: ${formatCurrency(item.price)}</span>
+                  <span class="item-total">Total: ${formatCurrency(item.total || item.price * item.quantity)}</span>
                 </div>
               </div>
             `).join('')
@@ -138,6 +159,12 @@ export function useOrderPrint() {
             <span>Subtotal:</span>
             <span>${formatCurrency(order.price)}</span>
           </div>
+          ${order.discount_applied > 0 ? `
+            <div class="total-line discount">
+              <span>Desconto:</span>
+              <span>-${formatCurrency(order.discount_applied)}</span>
+            </div>
+          ` : ''}
           ${order.platform_fee > 0 ? `
             <div class="total-line">
               <span>Taxa de entrega:</span>
@@ -154,15 +181,24 @@ export function useOrderPrint() {
         <!-- Método de Pagamento -->
         ${order.payment_method ? `
           <div class="payment">
-            <p><strong>PAGAMENTO:</strong> ${order.payment_method}</p>
+            <p><strong>PAGAMENTO:</strong> ${formatPaymentMethod(order.payment_method)}</p>
+            ${order.payment_status ? `<p>Status do pagamento: ${order.payment_status === 'paid' ? 'PAGO' : 'PENDENTE'}</p>` : ''}
             <div class="separator">--------------------------------</div>
           </div>
         ` : ''}
+
+        <!-- Código de Segurança -->
+        <div class="security-code">
+          <p>🔒 CÓDIGO DE RETIRADA:</p>
+          <p class="code">#${order.id.slice(-6)}</p>
+          <p class="security-note">O motoboy solicitará este código</p>
+        </div>
 
         <!-- Rodapé -->
         <div class="footer">
           <p>Obrigado pela preferência!</p>
           <p>Volte sempre!</p>
+          <p class="footer-company">by BoraRangar</p>
         </div>
       </div>
     `;
@@ -228,12 +264,21 @@ export function useOrderPrint() {
             .order-info,
             .customer-info,
             .delivery-info,
+            .automation-info,
             .items,
             .notes,
             .total,
             .payment,
+            .security-code,
             .footer {
               margin-bottom: 8px;
+            }
+
+            .automation-info {
+              text-align: center;
+              font-weight: bold;
+              padding: 3px;
+              border: 1px dashed #000;
             }
 
             .order-info p,
@@ -260,10 +305,20 @@ export function useOrderPrint() {
               margin-left: 10px;
             }
 
+            .item-obs {
+              font-size: 10px;
+              margin-left: 15px;
+              font-style: italic;
+            }
+
             .total-line {
               display: flex;
               justify-content: space-between;
               margin: 2px 0;
+            }
+
+            .discount {
+              color: #e8521a;
             }
 
             .final-total {
@@ -271,10 +326,32 @@ export function useOrderPrint() {
               margin-top: 5px;
             }
 
+            .security-code {
+              text-align: center;
+              border: 1px dashed #000;
+              padding: 5px;
+              margin: 10px 0;
+            }
+
+            .code {
+              font-size: 18px;
+              font-weight: bold;
+              margin: 5px 0;
+            }
+
+            .security-note {
+              font-size: 9px;
+            }
+
             .footer {
               text-align: center;
               margin-top: 10px;
               font-size: 11px;
+            }
+
+            .footer-company {
+              font-size: 9px;
+              color: #666;
             }
 
             .page-break {
@@ -290,6 +367,44 @@ export function useOrderPrint() {
         </style>
       </div>
     `;
+  };
+
+  const checkDeliveryAutomation = (commerce: any): boolean => {
+    if (!commerce) return true;
+    
+    if (commerce.delivery_automation_enabled !== undefined) {
+      return commerce.delivery_automation_enabled === true;
+    }
+    
+    if (commerce.delivery_config) {
+      const config = typeof commerce.delivery_config === 'string' 
+        ? JSON.parse(commerce.delivery_config) 
+        : commerce.delivery_config;
+      
+      if (config.motoboy_selection === 'automatic' || config.auto_request_motoboy === true) {
+        return true;
+      }
+    }
+    
+    return false;
+  };
+
+  const formatPaymentMethod = (method: string): string => {
+    if (!method) return 'Não informado';
+    
+    const methodMap: Record<string, string> = {
+      'credit_card': 'Cartão de Crédito',
+      'credit_card_machine': 'Cartão de Crédito (Maquininha)',
+      'debit_card': 'Cartão de Débito',
+      'debit_card_machine': 'Cartão de Débito (Maquininha)',
+      'pix': 'PIX',
+      'money': 'Dinheiro',
+      'cash': 'Dinheiro',
+      'online': 'Pagamento Online',
+      'mercado_pago': 'Mercado Pago',
+    };
+    
+    return methodMap[method.toLowerCase()] || method;
   };
 
   return {

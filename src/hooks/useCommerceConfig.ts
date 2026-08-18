@@ -6,6 +6,7 @@ export interface CommerceConfig {
   id: string;
   opening_time: string | null;
   closing_time: string | null;
+  operation_mode: 'manual' | 'automatic'; // 👈 Adicionado aqui
   delivery_config: any;
   service_config: any;
   payment_methods: string[];
@@ -82,10 +83,11 @@ export function useCommerceConfig(commerceId: string) {
         id: commerce.id,
         opening_time: commerce.opening_time,
         closing_time: commerce.closing_time,
+        operation_mode: commerce.operation_mode || 'manual', // 👈 Carrega do banco
         delivery_config: commerce.delivery_config || {},
         service_config: commerce.service_config || {},
         payment_methods: paymentMethods,
-        certificates: [], // Implementar se necessário
+        certificates: [],
       });
 
     } catch (err: any) {
@@ -112,8 +114,12 @@ export function useCommerceConfig(commerceId: string) {
     }
   };
 
-  // Salvar horário de funcionamento
-  const saveBusinessHours = async (opening: string | null, closing: string | null) => {
+  // 🛠️ Salvar horário de funcionamento E o modo de operação
+  const saveBusinessHours = async (
+    opening: string | null, 
+    closing: string | null, 
+    operationMode: 'manual' | 'automatic' // 👈 Recebe o modo escolhido
+  ) => {
     if (!commerceId) return { success: false, error: 'Commerce ID not found' };
 
     try {
@@ -122,6 +128,7 @@ export function useCommerceConfig(commerceId: string) {
         .update({
           opening_time: opening,
           closing_time: closing,
+          operation_mode: operationMode, // 👈 Salva o modo corretamente no banco
           updated_at: new Date().toISOString()
         })
         .eq('id', commerceId);
@@ -133,7 +140,8 @@ export function useCommerceConfig(commerceId: string) {
         setConfig({
           ...config,
           opening_time: opening,
-          closing_time: closing
+          closing_time: closing,
+          operation_mode: operationMode // 👈 Atualiza o estado local
         });
       }
 
@@ -149,7 +157,6 @@ export function useCommerceConfig(commerceId: string) {
     if (!commerceId) return { success: false, error: 'Commerce ID not found' };
 
     try {
-      // Buscar configurações atuais
       const { data: currentConfigs, error: fetchError } = await supabase
         .from('commerce_payment_config')
         .select('payment_method_code, id')
@@ -158,14 +165,9 @@ export function useCommerceConfig(commerceId: string) {
       if (fetchError) throw fetchError;
 
       const currentCodes = currentConfigs?.map(c => c.payment_method_code) || [];
-      
-      // Métodos a serem adicionados
       const toAdd = methodCodes.filter(code => !currentCodes.includes(code));
-      
-      // Métodos a serem removidos
       const toRemove = currentConfigs?.filter(c => !methodCodes.includes(c.payment_method_code)) || [];
 
-      // Adicionar novos métodos
       if (toAdd.length > 0) {
         const newConfigs = toAdd.map(code => ({
           commerce_id: commerceId,
@@ -185,7 +187,6 @@ export function useCommerceConfig(commerceId: string) {
         if (insertError) throw insertError;
       }
 
-      // Remover métodos não selecionados
       if (toRemove.length > 0) {
         const { error: deleteError } = await supabase
           .from('commerce_payment_config')
@@ -195,7 +196,6 @@ export function useCommerceConfig(commerceId: string) {
         if (deleteError) throw deleteError;
       }
 
-      // Atualizar estado local
       if (config) {
         setConfig({
           ...config,
@@ -215,7 +215,6 @@ export function useCommerceConfig(commerceId: string) {
     if (!commerceId) return { success: false, error: 'Commerce ID not found' };
 
     try {
-      // Construir service_config
       const serviceConfig: any = {
         delivery: { enabled: false, min_order_value: null, delivery_fee: null, auto_request_motoboy: false, card_machine_enabled: false, card_machine_fee: 0 },
         takeaway: { enabled: false, min_order_value: null },
@@ -246,7 +245,6 @@ export function useCommerceConfig(commerceId: string) {
             card_machine_fee: service.card_machine_fee || 0
           };
           
-          // Atualizar delivery_config
           deliveryConfig = {
             ...deliveryConfig,
             auto_request_motoboy: service.auto_request_motoboy || false,
@@ -276,7 +274,6 @@ export function useCommerceConfig(commerceId: string) {
 
       if (error) throw error;
 
-      // Atualizar estado local
       if (config) {
         setConfig({
           ...config,
@@ -292,15 +289,11 @@ export function useCommerceConfig(commerceId: string) {
     }
   };
 
-  // Adicionar certificado (mock - implementar se necessário)
   const addCertificate = async (certificate: Omit<Certificate, 'id'>) => {
-    // Implementar se necessário
     return { success: true, data: { id: Date.now().toString(), ...certificate } };
   };
 
-  // Remover certificado (mock - implementar se necessário)
   const removeCertificate = async (id: string) => {
-    // Implementar se necessário
     return { success: true };
   };
 

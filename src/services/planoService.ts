@@ -1,5 +1,5 @@
 // /home/project/src/services/planoService.ts
-import { supabase } from '../lib/supabase'; // Mantenha se criar o arquivo
+import { supabase } from '../lib/supabase';
 
 export interface Plano {
   id: string;
@@ -115,3 +115,6 @@ export const planoService = {
     if (error) throw error;
   }
 };
+
+// Adicionar export padrão também
+export default planoService;

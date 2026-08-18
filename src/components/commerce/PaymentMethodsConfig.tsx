@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { CreditCard, Smartphone, Landmark, Wallet, Save, AlertCircle } from 'lucide-react';
+import { CreditCard, Smartphone, Landmark, Wallet, Save, AlertCircle, Bike, AlertTriangle } from 'lucide-react';
 
 import { PaymentMethod } from '../../hooks/useCommerceConfig';
 
@@ -33,6 +33,12 @@ export function PaymentMethodsConfig({ selectedMethods, availableMethods, onSave
     onSave(selected);
   };
 
+  // Verifica se alguma das opções selecionadas desativa a automação (ex: dinheiro ou maquininha física/presencial)
+  // Verificamos por códigos comuns como 'cash', 'debit_offline', 'credit_offline', 'offline', etc. Você pode ajustar os códigos conforme o seu banco.
+  const hasManualOrCashSelected = selected.some(code => 
+    code === 'cash' || code.includes('offline') || code.includes('presencial') || code.includes('maquininha')
+  );
+
   return (
     <div className="bg-white rounded-lg shadow-sm border border-gray-200">
       <div className="p-6 border-b border-gray-200">
@@ -41,14 +47,41 @@ export function PaymentMethodsConfig({ selectedMethods, availableMethods, onSave
           Selecione quais formas de pagamento seu estabelecimento aceita
         </p>
 
-        {/* Legenda adicionada */}
+        {/* Legenda de pagamentos online */}
         <div className="mt-4 flex items-start space-x-3 bg-blue-50 border border-blue-200 rounded-md p-4">
           <AlertCircle className="h-5 w-5 text-blue-600 mt-0.5 flex-shrink-0" />
           <div className="text-sm text-blue-800">
             <p className="font-medium">Pagamentos online processados pela plataforma</p>
             <p className="mt-1">
               Os métodos <strong>Cartão de Crédito (Online)</strong>, <strong>Cartão de Débito (Online)</strong> e <strong>Pix</strong> são processados diretamente pela plataforma. 
-              Quando um cliente paga com essas opções, o valor fica disponível no saldo do seu estabelecimento e pode ser sacado a qualquer momento na seção <strong> Saques</strong>.
+              Quando um cliente paga com essas opções, o valor fica disponível no saldo do seu estabelecimento e pode ser sacado a qualquer momento na seção <strong>Saques</strong>.
+            </p>
+          </div>
+        </div>
+
+        {/* AVISO DINÂMICO QUE APARECE QUANDO SELECIONA DINHEIRO OU PRESENCIAL */}
+        {hasManualOrCashSelected && (
+          <div className="mt-3 flex items-start space-x-3 bg-red-50 border border-red-300 rounded-md p-4 animate-fadeIn">
+            <AlertTriangle className="h-5 w-5 text-red-600 mt-0.5 flex-shrink-0 animate-bounce" />
+            <div className="text-sm text-red-800">
+              <p className="font-bold">⚠️ Atenção: Automação de Motoboy Desativada</p>
+              <p className="mt-1">
+                Você selecionou uma opção de pagamento em <strong>Dinheiro ou Presencial</strong>. 
+                Esta escolha <strong>retira a automação de motoboy</strong> para o seu comércio, pois o recurso automatizado é exclusivo para pagamentos online/Pix.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Nota fixa informativa geral sobre a automação */}
+        <div className="mt-3 flex items-start space-x-3 bg-amber-50 border border-amber-200 rounded-md p-4">
+          <Bike className="h-5 w-5 text-amber-600 mt-0.5 flex-shrink-0" />
+          <div className="text-sm text-amber-800">
+            <p className="font-medium">Regra da Automação de Motoboy</p>
+            <p className="mt-1">
+              Quando a forma de pagamento escolhida for Dinheiro ou Maquininha Presencial, 
+              a automação de despacho de motoboy fica desativada. Esse recurso automatizado é limitado 
+              somente para pagamentos realizados de forma online ou via Pix.
             </p>
           </div>
         </div>

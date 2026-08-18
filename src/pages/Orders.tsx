@@ -133,6 +133,24 @@ const STYLES = `
   .btn-ready:hover { transform: translateY(-1px); box-shadow: 0 6px 20px rgba(22,163,74,0.35); }
   .btn-ready:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
 
+  /* ── Botão manual: Saiu para Entrega ── */
+  .btn-dispatch {
+    background: linear-gradient(135deg, #d97706, #b45309); color: white; border: none; border-radius: 10px;
+    padding: 8px 14px; font-size: 13px; font-weight: 600; cursor: pointer;
+    display: flex; align-items: center; gap: 6px; transition: all 0.2s; flex: 1; justify-content: center;
+  }
+  .btn-dispatch:hover { transform: translateY(-1px); box-shadow: 0 6px 20px rgba(217,119,6,0.35); }
+  .btn-dispatch:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+  /* ── Botão manual: Finalizar Pedido ── */
+  .btn-finalize {
+    background: linear-gradient(135deg, #7c3aed, #6d28d9); color: white; border: none; border-radius: 10px;
+    padding: 8px 14px; font-size: 13px; font-weight: 600; cursor: pointer;
+    display: flex; align-items: center; gap: 6px; transition: all 0.2s; flex: 1; justify-content: center;
+  }
+  .btn-finalize:hover { transform: translateY(-1px); box-shadow: 0 6px 20px rgba(124,58,237,0.35); }
+  .btn-finalize:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
   .btn-chat {
     background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; border-radius: 10px;
     padding: 8px 14px; font-size: 13px; font-weight: 600; cursor: pointer;
@@ -292,20 +310,27 @@ const STATUS_ICON: Record<string, React.ReactNode> = {
   em_andamento: <Truck size={12} />, finalizado: <Check size={12} />, cancelado: <XCircle size={12} />,
 };
 
+/* ─── Helper: verifica se o comércio está em modo manual (sem automação) ── */
+function isManualMode(commerce: any): boolean {
+  // Suporta tanto campo direto quanto dentro de delivery_config
+  if (commerce?.delivery_automation_enabled === false) return true;
+  if (commerce?.delivery_config?.delivery_automation_enabled === false) return true;
+  if (commerce?.service_config?.delivery?.auto_request_motoboy === false &&
+      commerce?.delivery_config?.auto_request_motoboy === false) return true;
+  return false;
+}
+
 /* ─── Formatar método de pagamento ── */
 function formatPaymentMethod(method: string): string {
   if (!method) return 'Não informado';
-  
+
   const methodMap: Record<string, string> = {
-    // Cartões de crédito
     'credit_card': 'Cartão de Crédito',
     'credit_card_machine': 'Cartão de Crédito (Maquininha)',
     'credit_card_online': 'Cartão de Crédito (Online)',
     'credito': 'Cartão de Crédito',
     'cartao_credito': 'Cartão de Crédito',
     'cartão_credito': 'Cartão de Crédito',
-    
-    // Cartões de débito
     'debit_card': 'Cartão de Débito',
     'debit_card_machine': 'Cartão de Débito (Maquininha)',
     'debit_card_online': 'Cartão de Débito (Online)',
@@ -313,64 +338,37 @@ function formatPaymentMethod(method: string): string {
     'cartao_debito': 'Cartão de Débito',
     'cartão_débito': 'Cartão de Débito',
     'derbit_card_machine': 'Cartão de Débito (Maquininha)',
-    
-    // PIX
     'pix': 'PIX',
     'pix_online': 'PIX',
     'pix_machine': 'PIX (Maquininha)',
-    
-    // Dinheiro
     'money': 'Dinheiro',
     'cash': 'Dinheiro',
     'dinheiro': 'Dinheiro',
-    
-    // Online
     'online': 'Pagamento Online',
     'mercado_pago': 'Mercado Pago',
     'payment_online': 'Pagamento Online',
     'pagamento_online': 'Pagamento Online',
-    
-    // Outros
     'transfer': 'Transferência Bancária',
     'transferencia': 'Transferência Bancária',
     'boleto': 'Boleto Bancário',
   };
-  
+
   const normalized = method.toLowerCase().trim();
-  
-  if (methodMap[normalized]) {
-    return methodMap[normalized];
-  }
-  
+  if (methodMap[normalized]) return methodMap[normalized];
+
   if (normalized.includes('credit') || normalized.includes('credito') || normalized.includes('crédito')) {
-    if (normalized.includes('debit') || normalized.includes('debito') || normalized.includes('débito')) {
-      return 'Cartão (Crédito/Débito)';
-    }
-    if (normalized.includes('machine') || normalized.includes('maquininha')) {
-      return 'Cartão de Crédito (Maquininha)';
-    }
+    if (normalized.includes('debit') || normalized.includes('debito') || normalized.includes('débito')) return 'Cartão (Crédito/Débito)';
+    if (normalized.includes('machine') || normalized.includes('maquininha')) return 'Cartão de Crédito (Maquininha)';
     return 'Cartão de Crédito';
   }
-  
   if (normalized.includes('debit') || normalized.includes('debito') || normalized.includes('débito')) {
-    if (normalized.includes('machine') || normalized.includes('maquininha')) {
-      return 'Cartão de Débito (Maquininha)';
-    }
+    if (normalized.includes('machine') || normalized.includes('maquininha')) return 'Cartão de Débito (Maquininha)';
     return 'Cartão de Débito';
   }
-  
-  if (normalized.includes('pix')) {
-    return 'PIX';
-  }
-  
-  if (normalized.includes('online') || normalized.includes('payment') || normalized.includes('pagamento')) {
-    return 'Pagamento Online';
-  }
-  
-  if (normalized.includes('money') || normalized.includes('cash') || normalized.includes('dinheiro')) {
-    return 'Dinheiro';
-  }
-  
+  if (normalized.includes('pix')) return 'PIX';
+  if (normalized.includes('online') || normalized.includes('payment') || normalized.includes('pagamento')) return 'Pagamento Online';
+  if (normalized.includes('money') || normalized.includes('cash') || normalized.includes('dinheiro')) return 'Dinheiro';
+
   return method.charAt(0).toUpperCase() + method.slice(1).toLowerCase();
 }
 
@@ -378,17 +376,13 @@ function formatPaymentMethod(method: string): string {
 type ChatPhase = 'commerce_client' | 'motoboy_client';
 
 function getChatPhase(order: any): ChatPhase {
-  if (order.picked_up_at || order.status === 'em_andamento') {
-    return 'motoboy_client';
-  }
+  if (order.picked_up_at || order.status === 'em_andamento') return 'motoboy_client';
   return 'commerce_client';
 }
 
 function commerceCanSend(order: any, tab: 'cliente' | 'motoboy'): boolean {
   const phase = getChatPhase(order);
-  if (phase === 'commerce_client') {
-    return tab === 'cliente';
-  }
+  if (phase === 'commerce_client') return tab === 'cliente';
   return false;
 }
 
@@ -437,7 +431,7 @@ async function printReceipt(order: any, commerceName: string) {
   <div class="total"><span>TOTAL</span><span>R$ ${total}</span></div>
   <div class="fiscal-code">Código fiscal: ${fiscalCode}</div>
   <div class="security-code">🔒 Código de retirada: <strong>#${orderId}</strong><br/><small>O motoboy solicitará este código para entregar o pedido!</small></div>
-  <div class="footer">by TEMFOME • Obrigado pela preferência!</div>
+  <div class="footer">by BoraRangar • Obrigado pela preferência!</div>
   </div></body></html>`;
 
   const printWindow = window.open('', '_blank', 'width=400,height=600');
@@ -492,6 +486,9 @@ export function Orders() {
   const [toasts, setToasts] = useState<any[]>([]);
   const [highlightedIds, setHighlightedIds] = useState<Set<string>>(new Set());
 
+  /* ── Modo manual: sem automação de motoboy ── */
+  const manualMode = isManualMode(commerce);
+
   /* ── Toast helper ── */
   const addToast = useCallback((msg: any) => {
     const id = Date.now();
@@ -531,7 +528,7 @@ export function Orders() {
 
   useEffect(() => { fetchOrders(); }, [fetchOrders]);
 
-  /* ── Supabase Realtime para atualização automática ── */
+  /* ── Supabase Realtime ── */
   useEffect(() => {
     if (!commerce?.id) return;
 
@@ -547,11 +544,11 @@ export function Orders() {
         },
         async (payload: any) => {
           console.log('Evento em tempo real recebido:', payload.eventType, payload.new);
-          
+
           if (payload.eventType === 'INSERT') {
             const newOrder = payload.new;
             const shouldShow = filter === 'historico' || isToday(newOrder.created_at);
-            
+
             if (shouldShow) {
               setOrders(prev => [newOrder, ...prev]);
               setHighlightedIds(prev => new Set(prev).add(newOrder.id));
@@ -565,35 +562,35 @@ export function Orders() {
             } else {
               fetchOrders();
             }
-            
+
             addToast({
               icon: <ShoppingBag size={18} color="#22c55e" />,
               title: '🛎️ Novo Pedido!',
               message: `Pedido #${newOrder.id.slice(-6)} - ${newOrder.customer_name || 'Cliente'}`,
               color: 'var(--ord-green)',
             });
-            
+
             try {
               const audio = new Audio('/notification.mp3');
               audio.play().catch(e => console.log('Som não suportado'));
             } catch (e) {}
-            
+
           } else if (payload.eventType === 'UPDATE') {
             setOrders(prev => prev.map((o: any) => o.id === payload.new.id ? payload.new : o));
-            
+
             if (chatOrder?.id === payload.new.id) setChatOrder(payload.new);
             if (detailOrder?.id === payload.new.id) setDetailOrder(payload.new);
-            
+
             const oldOrder = orders.find(o => o.id === payload.new.id);
             if (oldOrder && oldOrder.status !== payload.new.status) {
               const statusMessages: Record<string, string> = {
                 aceito: '✅ Pedido aceito e vai para a cozinha!',
                 pronto: '🍽️ Pedido pronto! Aguardando motoboy.',
-                em_andamento: '🛵 Motoboy a caminho da entrega!',
+                em_andamento: '🛵 Pedido saiu para entrega!',
                 finalizado: '✔️ Pedido entregue com sucesso!',
                 cancelado: '❌ Pedido cancelado',
               };
-              
+
               if (statusMessages[payload.new.status]) {
                 addToast({
                   icon: payload.new.status === 'cancelado' ? <XCircle size={18} color="#ef4444" /> : <Check size={18} color="#16a34a" />,
@@ -618,9 +615,7 @@ export function Orders() {
         console.log('Status do canal Realtime:', status);
       });
 
-    return () => {
-      supabase.removeChannel(channel);
-    };
+    return () => { supabase.removeChannel(channel); };
   }, [commerce?.id, filter, addToast, fetchOrders, orders, chatOrder, detailOrder]);
 
   /* ── Load chat messages ── */
@@ -672,16 +667,16 @@ export function Orders() {
   const handleAccept = async (orderId: string) => {
     setUpdatingId(orderId);
     try {
-      await supabase.from('pedidos').update({ 
-        status: 'aceito', 
-        accepted_at: new Date().toISOString(), 
-        updated_at: new Date().toISOString() 
+      await supabase.from('pedidos').update({
+        status: 'aceito',
+        accepted_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
       }).eq('id', orderId);
-      addToast({ 
-        icon: <Check size={18} color="#3b8bfa" />, 
-        title: 'Pedido Aceito', 
-        message: `Pedido encaminhado para a cozinha`, 
-        color: 'var(--ord-blue)' 
+      addToast({
+        icon: <Check size={18} color="#3b8bfa" />,
+        title: 'Pedido Aceito',
+        message: `Pedido encaminhado para a cozinha`,
+        color: 'var(--ord-blue)',
       });
     } catch (e) { console.error(e); }
     finally { setUpdatingId(null); }
@@ -691,16 +686,53 @@ export function Orders() {
   const handleReady = async (orderId: string) => {
     setUpdatingId(orderId);
     try {
-      await supabase.from('pedidos').update({ 
-        status: 'pronto', 
-        ready_at: new Date().toISOString(), 
-        updated_at: new Date().toISOString() 
+      await supabase.from('pedidos').update({
+        status: 'pronto',
+        ready_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
       }).eq('id', orderId);
-      addToast({ 
-        icon: <ChefHat size={18} color="#22c55e" />, 
-        title: 'Pedido Pronto!', 
-        message: `Aguardando motoboy para entrega`, 
-        color: 'var(--ord-green)' 
+      addToast({
+        icon: <ChefHat size={18} color="#22c55e" />,
+        title: 'Pedido Pronto!',
+        message: manualMode ? 'Clique em "Saiu para Entrega" quando despachar' : 'Aguardando motoboy para entrega',
+        color: 'var(--ord-green)',
+      });
+    } catch (e) { console.error(e); }
+    finally { setUpdatingId(null); }
+  };
+
+  /* ── [MANUAL] Despachar para entrega (pronto → em_andamento) ── */
+  const handleStartDelivery = async (orderId: string) => {
+    setUpdatingId(orderId);
+    try {
+      await supabase.from('pedidos').update({
+        status: 'em_andamento',
+        updated_at: new Date().toISOString(),
+      }).eq('id', orderId);
+      addToast({
+        icon: <Truck size={18} color="#d97706" />,
+        title: 'Pedido em Entrega!',
+        message: `Pedido saiu para entrega`,
+        color: 'var(--ord-yellow)',
+      });
+    } catch (e) { console.error(e); }
+    finally { setUpdatingId(null); }
+  };
+
+  /* ── [MANUAL] Finalizar pedido (em_andamento → finalizado) ── */
+  const handleFinalize = async (orderId: string) => {
+    setUpdatingId(orderId);
+    try {
+      await supabase.from('pedidos').update({
+        status: 'finalizado',
+        completed_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      }).eq('id', orderId);
+      addToast({
+        icon: <CheckCircle2 size={18} color="#16a34a" />,
+        title: 'Pedido Finalizado!',
+        message: `Pedido entregue com sucesso`,
+        color: 'var(--ord-green)',
       });
     } catch (e) { console.error(e); }
     finally { setUpdatingId(null); }
@@ -712,19 +744,19 @@ export function Orders() {
     setUpdatingId(cancelOrder.id);
     try {
       await supabase.from('pedidos').update({
-        status: 'cancelado', 
+        status: 'cancelado',
         cancelled_at: new Date().toISOString(),
-        cancelled_by: 'commerce', 
+        cancelled_by: 'commerce',
         cancel_reason: cancelReason || 'Cancelado pelo estabelecimento',
         updated_at: new Date().toISOString(),
       }).eq('id', cancelOrder.id);
-      addToast({ 
-        icon: <XCircle size={18} color="#ef4444" />, 
-        title: 'Pedido Cancelado', 
-        message: `Motivo: ${cancelReason || 'Cancelado pelo estabelecimento'}`, 
-        color: 'var(--ord-red)' 
+      addToast({
+        icon: <XCircle size={18} color="#ef4444" />,
+        title: 'Pedido Cancelado',
+        message: `Motivo: ${cancelReason || 'Cancelado pelo estabelecimento'}`,
+        color: 'var(--ord-red)',
       });
-      setCancelOrder(null); 
+      setCancelOrder(null);
       setCancelReason('');
     } catch (e) { console.error(e); }
     finally { setUpdatingId(null); }
@@ -790,6 +822,14 @@ export function Orders() {
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
               <div className="realtime-dot" />
               <span className="text-muted" style={{ fontSize: 13 }}>Atualizando em tempo real</span>
+              {manualMode && (
+                <span style={{
+                  fontSize: 11, background: '#fef3c7', color: '#92400e',
+                  border: '1px solid #fcd34d', borderRadius: 20, padding: '2px 8px', fontWeight: 600,
+                }}>
+                  ✋ Modo manual
+                </span>
+              )}
             </div>
           </div>
           <button
@@ -888,8 +928,11 @@ export function Orders() {
                 order={order}
                 highlighted={highlightedIds.has(order.id)}
                 updatingId={updatingId}
+                manualMode={manualMode}
                 onAccept={handleAccept}
                 onReady={handleReady}
+                onStartDelivery={handleStartDelivery}
+                onFinalize={handleFinalize}
                 onDetails={() => setDetailOrder(order)}
                 onChat={() => { setChatOrder(order); setChatTab('cliente'); }}
                 onCancel={() => setCancelOrder(order)}
@@ -1115,7 +1158,12 @@ export function Orders() {
 }
 
 /* ─── OrderCard ── */
-function OrderCard({ order, highlighted, updatingId, onAccept, onReady, onDetails, onChat, onCancel, onPrint, canChat, canCancel, isHistorico }: any) {
+function OrderCard({
+  order, highlighted, updatingId, manualMode,
+  onAccept, onReady, onStartDelivery, onFinalize,
+  onDetails, onChat, onCancel, onPrint,
+  canChat, canCancel, isHistorico,
+}: any) {
   const timeAgo = (date: string) => {
     const diff = Math.floor((Date.now() - new Date(date).getTime()) / 60000);
     if (diff < 1) return 'agora';
@@ -1123,6 +1171,13 @@ function OrderCard({ order, highlighted, updatingId, onAccept, onReady, onDetail
     if (diff < 1440) return `${Math.floor(diff / 60)}h atrás`;
     return new Date(date).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
   };
+
+  // Botões de ação principal: respeita o modo manual
+  const showAccept = order.status === 'criado';
+  const showReady = order.status === 'aceito';
+  // Esses dois só aparecem em modo manual
+  const showDispatch = manualMode && order.status === 'pronto';
+  const showFinalize = manualMode && order.status === 'em_andamento';
 
   return (
     <div className={`ord-card${highlighted ? ' highlight' : ''}`} style={{ display: 'flex', flexDirection: 'column' }}>
@@ -1186,6 +1241,7 @@ function OrderCard({ order, highlighted, updatingId, onAccept, onReady, onDetail
       </div>
 
       <div style={{ padding: '10px 14px 14px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {/* Linha 1: utilitários */}
         <div style={{ display: 'flex', gap: 8 }}>
           <button className="btn-details" onClick={onDetails}><Eye size={14} /> Detalhes</button>
           <button className="btn-print" onClick={onPrint}><Printer size={14} /> Imprimir</button>
@@ -1196,19 +1252,41 @@ function OrderCard({ order, highlighted, updatingId, onAccept, onReady, onDetail
             </button>
           )}
         </div>
+
+        {/* Linha 2: ações de status */}
         <div style={{ display: 'flex', gap: 8 }}>
-          {order.status === 'criado' && (
+          {showAccept && (
             <button className="btn-accept" onClick={() => onAccept(order.id)} disabled={updatingId === order.id}>
               <Check size={14} />{updatingId === order.id ? '...' : 'Aceitar'}
             </button>
           )}
-          {order.status === 'aceito' && (
+
+          {showReady && (
             <button className="btn-ready" onClick={() => onReady(order.id)} disabled={updatingId === order.id}>
               <ChefHat size={14} />{updatingId === order.id ? '...' : 'Marcar Pronto'}
             </button>
           )}
+
+          {/* ── MANUAL: Saiu para Entrega (pronto → em_andamento) ── */}
+          {showDispatch && (
+            <button className="btn-dispatch" onClick={() => onStartDelivery(order.id)} disabled={updatingId === order.id}>
+              <Truck size={14} />{updatingId === order.id ? '...' : 'Saiu para Entrega'}
+            </button>
+          )}
+
+          {/* ── MANUAL: Finalizar Pedido (em_andamento → finalizado) ── */}
+          {showFinalize && (
+            <button className="btn-finalize" onClick={() => onFinalize(order.id)} disabled={updatingId === order.id}>
+              <CheckCircle2 size={14} />{updatingId === order.id ? '...' : 'Finalizar Pedido'}
+            </button>
+          )}
+
           {canCancel && (
-            <button className="btn-cancel" onClick={onCancel} style={{ flex: order.status === 'pronto' ? 1 : 'none' }}>
+            <button
+              className="btn-cancel"
+              onClick={onCancel}
+              style={{ flex: (order.status === 'pronto' && !manualMode) || order.status === 'em_andamento' ? 1 : 'none' as any }}
+            >
               <XCircle size={14} /> Cancelar
             </button>
           )}

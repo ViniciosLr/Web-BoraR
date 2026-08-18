@@ -1,3 +1,5 @@
+// src/pages/RepassePage.tsx
+
 import React, { useState, useEffect } from 'react';
 import {
   Banknote,
@@ -10,10 +12,13 @@ import {
   AlertCircle,
   CheckCircle,
   Lock,
-  Loader2
+  Loader2,
+  Edit2
 } from 'lucide-react';
+
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
+import { SaqueModal } from '../components/modals/SaqueModal';
 
 interface BankAccount {
   bankCode: string;
@@ -34,11 +39,17 @@ interface Withdrawal {
 
 export function RepassePage() {
   const { user } = useAuth();
+
   const [balance, setBalance] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
+
   const [commerceId, setCommerceId] = useState<string | null>(null);
+
+  const [hasBankAccount, setHasBankAccount] = useState(false);
+  const [isEditingBankData, setIsEditingBankData] = useState(false);
+
   const [settings, setSettings] = useState<BankAccount>({
     bankCode: '',
     agency: '',
@@ -46,16 +57,31 @@ export function RepassePage() {
     accountType: 'checking',
     pixKey: ''
   });
+
   const [withdrawalAmount, setWithdrawalAmount] = useState<number>(0);
-  const [withdrawalMethod, setWithdrawalMethod] = useState<'bank_transfer' | 'pix'>('pix');
-  const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const [withdrawalMethod, setWithdrawalMethod] = useState<
+    'bank_transfer' | 'pix'
+  >('pix');
+
+  const [message, setMessage] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
   const [withdrawals, setWithdrawals] = useState<Withdrawal[]>([]);
+
+  // Modal
+  const [showSaqueModal, setShowSaqueModal] = useState(false);
+  const [modalLoading, setModalLoading] = useState(false);
 
   const isBankAccountComplete =
     settings.pixKey.trim() !== '' ||
-    (settings.bankCode.trim() !== '' &&
-     settings.agency.trim() !== '' &&
-     settings.accountNumber.trim() !== '');
+    (
+      settings.bankCode.trim() !== '' &&
+      settings.agency.trim() !== '' &&
+      settings.accountNumber.trim() !== ''
+    );
 
   useEffect(() => {
     if (user) {
@@ -63,91 +89,180 @@ export function RepassePage() {
     }
   }, [user]);
 
-  // Função para recalcular saldo baseado nos pedidos
-  async function recalcBalanceFromOrders() {
-    if (!commerceId) return null;
+  // ============================================================
+  // BUSCAR SALDO DIRETO DA TABELA
+  // ============================================================
+  async function fetchBalanceFromDatabase(currentCommerceId?: string) {
+    const targetCommerceId = currentCommerceId || commerceId;
+
+    if (!targetCommerceId) return null;
 
     try {
-      // Buscar todos os pedidos finalizados com pagamento online (não maquininha)
-      const { data: orders, error } = await supabase
-        .from('pedidos')
-        .select('total_amount, payment_status, status, card_machine_used')
-        .eq('commerce_id', commerceId)
-        .eq('status', 'finalizado')
-        .eq('payment_status', 'approved')
-        .not('card_machine_used', 'eq', true);
-
-      if (error) throw error;
-
-      // Calcular total dos pedidos online
-      const totalOnline = orders?.reduce((sum, order) => sum + (order.total_amount || 0), 0) || 0;
-
-      // Buscar total já sacado
-      const { data: withdrawalsData, error: withdrawalsError } = await supabase
-        .from('commerce_withdrawals')
-        .select('amount')
-        .eq('commerce_id', commerceId)
-        .in('status', ['completed', 'processing']);
-
-      if (withdrawalsError) throw withdrawalsError;
-
-      const totalWithdrawn = withdrawalsData?.reduce((sum, w) => sum + (w.amount || 0), 0) || 0;
-
-      // Saldo atual = total online - total sacado
-      const currentBalance = totalOnline - totalWithdrawn;
-
-      // Atualizar ou inserir na tabela commerce_balances
-      const { error: upsertError } = await supabase
+      const { data, error } = await supabase
         .from('commerce_balances')
-        .upsert({
-          commerce_id: commerceId,
-          balance: currentBalance,
-          updated_at: new Date()
-        }, {
-          onConflict: 'commerce_id'
-        });
+        .select('balance')
+        .eq('commerce_id', targetCommerceId)
+        .maybeSingle();
 
-      if (upsertError) throw upsertError;
+      if (error) {
+        console.error('Erro ao buscar saldo:', error);
+        return null;
+      }
+
+      const currentBalance = Number(data?.balance || 0);
 
       setBalance(currentBalance);
+
       return currentBalance;
     } catch (error) {
-      console.error('Erro ao recalcular saldo:', error);
+      console.error('Erro ao buscar saldo do banco:', error);
       return null;
     }
   }
 
+  // ============================================================
+  // RECALcular SALDO PELOS PEDIDOS (Forçar atualização)
+  // ============================================================
+  async function recalcBalanceFromOrders() {
+    if (!commerceId) return null;
+
+    try {
+      setLoading(true);
+
+      // Chamar a função do banco para recalcular
+      const { data, error } = await supabase
+        .rpc('recalc_commerce_balance', {
+          p_commerce_id: commerceId
+        });
+
+      if (error) {
+        console.error('Erro ao recalcular saldo via RPC:', error);
+        
+        // Fallback: cálculo manual
+        const { data: orders, error: ordersError } = await supabase
+          .from('pedidos')
+          .select(`
+            total_amount,
+            payment_status,
+            status,
+            card_machine_used
+          `)
+          .eq('commerce_id', commerceId)
+          .eq('status', 'finalizado')
+          .in('payment_status', ['approved', 'pending'])
+          .not('card_machine_used', 'eq', true);
+
+        if (ordersError) throw ordersError;
+
+        const totalOnline =
+          orders?.reduce((sum, order) => {
+            return sum + Number(order.total_amount || 0);
+          }, 0) || 0;
+
+        const { data: withdrawalsData, error: withdrawalsError } = await supabase
+          .from('commerce_withdrawals')
+          .select('amount, status')
+          .eq('commerce_id', commerceId);
+
+        if (withdrawalsError) throw withdrawalsError;
+
+        const totalWithdrawn =
+          withdrawalsData
+            ?.filter(
+              (w) =>
+                w.status === 'completed' ||
+                w.status === 'processing'
+            )
+            .reduce((sum, w) => {
+              return sum + Number(w.amount || 0);
+            }, 0) || 0;
+
+        const currentBalance = totalOnline - totalWithdrawn;
+        setBalance(currentBalance);
+      } else {
+        // Usar o resultado da RPC
+        setBalance(Number(data));
+      }
+
+      setMessage({
+        type: 'success',
+        text: 'Saldo atualizado com sucesso!'
+      });
+
+      setTimeout(() => {
+        setMessage(null);
+      }, 3000);
+
+      return balance;
+    } catch (error) {
+      console.error('Erro ao recalcular saldo:', error);
+
+      setMessage({
+        type: 'error',
+        text: 'Erro ao recalcular saldo.'
+      });
+
+      return null;
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  // ============================================================
+  // BUSCAR DADOS DO COMÉRCIO
+  // ============================================================
   async function fetchCommerceData() {
     try {
       setLoading(true);
-      
+
       const { data: commerce, error: commerceError } = await supabase
         .from('commerces')
         .select('id, payout_config')
         .eq('user_id', user?.id)
         .single();
 
-      if (commerceError) throw commerceError;
-      
+      if (commerceError) {
+        throw commerceError;
+      }
+
       if (commerce) {
         setCommerceId(commerce.id);
-        
+
         const payoutConfig = commerce.payout_config as any;
-        if (payoutConfig?.bankAccount) {
+
+        const hasExistingData =
+          payoutConfig?.bankAccount &&
+          (
+            payoutConfig.bankAccount.pixKey ||
+            (
+              payoutConfig.bankAccount.bankCode &&
+              payoutConfig.bankAccount.agency &&
+              payoutConfig.bankAccount.accountNumber
+            )
+          );
+
+        setHasBankAccount(!!hasExistingData);
+
+        if (hasExistingData) {
           setSettings({
             bankCode: payoutConfig.bankAccount.bankCode || '',
             agency: payoutConfig.bankAccount.agency || '',
-            accountNumber: payoutConfig.bankAccount.accountNumber || '',
-            accountType: payoutConfig.bankAccount.accountType || 'checking',
+            accountNumber:
+              payoutConfig.bankAccount.accountNumber || '',
+            accountType:
+              payoutConfig.bankAccount.accountType || 'checking',
             pixKey: payoutConfig.bankAccount.pixKey || ''
           });
         }
 
-        // Recalcular saldo baseado nos pedidos
-        await recalcBalanceFromOrders();
+        // Buscar saldo usando o ID recém carregado
+        await fetchBalanceFromDatabase(commerce.id);
 
-        // Buscar histórico de saques
-        const { data: withdrawalsData, error: withdrawalsError } = await supabase
+        // Buscar histórico
+        const {
+          data: withdrawalsData,
+          error: withdrawalsError
+        } = await supabase
           .from('commerce_withdrawals')
           .select('*')
           .eq('commerce_id', commerce.id)
@@ -159,24 +274,41 @@ export function RepassePage() {
       }
     } catch (error) {
       console.error('Erro ao carregar dados:', error);
-      setMessage({ type: 'error', text: 'Erro ao carregar dados financeiros.' });
+
+      setMessage({
+        type: 'error',
+        text: 'Erro ao carregar dados financeiros.'
+      });
     } finally {
       setLoading(false);
     }
   }
 
+  // ============================================================
+  // SALVAR DADOS BANCÁRIOS
+  // ============================================================
   async function savePayoutSettings() {
     if (!isBankAccountComplete) {
-      setMessage({ type: 'error', text: 'Preencha pelo menos uma forma de recebimento (dados bancários completos ou chave Pix).' });
+      setMessage({
+        type: 'error',
+        text:
+          'Preencha pelo menos uma forma de recebimento.'
+      });
+
       return;
     }
 
     if (!commerceId) {
-      setMessage({ type: 'error', text: 'Comércio não encontrado.' });
+      setMessage({
+        type: 'error',
+        text: 'Comércio não encontrado.'
+      });
+
       return;
     }
 
     setSaving(true);
+
     try {
       const payoutConfig = {
         enabled: true,
@@ -191,50 +323,106 @@ export function RepassePage() {
 
       const { error } = await supabase
         .from('commerces')
-        .update({ payout_config: payoutConfig })
+        .update({
+          payout_config: payoutConfig
+        })
         .eq('id', commerceId);
 
-      if (error) throw error;
+      if (error) {
+        throw error;
+      }
 
-      setMessage({ type: 'success', text: 'Dados bancários salvos! Agora você pode solicitar saques.' });
-      setTimeout(() => setMessage(null), 3000);
+      setHasBankAccount(true);
+      setIsEditingBankData(false);
+
+      setMessage({
+        type: 'success',
+        text:
+          'Dados bancários salvos! Agora você pode solicitar saques.'
+      });
+
+      setTimeout(() => {
+        setMessage(null);
+      }, 3000);
     } catch (error) {
       console.error('Erro ao salvar:', error);
-      setMessage({ type: 'error', text: 'Erro ao salvar configurações.' });
+
+      setMessage({
+        type: 'error',
+        text: 'Erro ao salvar configurações.'
+      });
     } finally {
       setSaving(false);
     }
   }
 
-  async function requestWithdrawal() {
+  // ============================================================
+  // VALIDAR SAQUE
+  // ============================================================
+  function handleRequestWithdrawal() {
     if (withdrawalAmount <= 0) {
-      setMessage({ type: 'error', text: 'Valor inválido para saque.' });
-      return;
-    }
-    if (balance === null || withdrawalAmount > balance) {
-      setMessage({ type: 'error', text: 'Saldo insuficiente.' });
-      return;
-    }
-    if (!isBankAccountComplete) {
-      setMessage({ type: 'error', text: 'Cadastre seus dados bancários antes de solicitar um saque.' });
-      return;
-    }
-    if (!commerceId) {
-      setMessage({ type: 'error', text: 'Comércio não encontrado.' });
+      setMessage({
+        type: 'error',
+        text: 'Valor inválido para saque.'
+      });
+
       return;
     }
 
+    if (balance === null || withdrawalAmount > balance) {
+      setMessage({
+        type: 'error',
+        text: 'Saldo insuficiente.'
+      });
+
+      return;
+    }
+
+    if (!hasBankAccount) {
+      setMessage({
+        type: 'error',
+        text:
+          'Cadastre seus dados bancários antes de solicitar um saque.'
+      });
+
+      return;
+    }
+
+    if (!commerceId) {
+      setMessage({
+        type: 'error',
+        text: 'Comércio não encontrado.'
+      });
+
+      return;
+    }
+
+    setShowSaqueModal(true);
+  }
+
+  // ============================================================
+  // EXECUTAR SAQUE COM RPC ATÔMICA (CORRIGIDO)
+  // ============================================================
+  async function executeWithdrawal() {
+    if (!commerceId) {
+      setMessage({
+        type: 'error',
+        text: 'Comércio não encontrado.'
+      });
+
+      return;
+    }
+
+    setModalLoading(true);
     setWithdrawing(true);
+
     try {
-      // Inserir solicitação de saque
-      const { error: withdrawError } = await supabase
-        .from('commerce_withdrawals')
-        .insert({
-          commerce_id: commerceId,
-          amount: withdrawalAmount,
-          method: withdrawalMethod,
-          status: 'pending',
-          bank_account_snapshot: {
+      const { data: result, error: rpcError } =
+        await supabase.rpc('request_withdrawal', {
+          p_commerce_id: commerceId,
+          p_amount: withdrawalAmount,
+          p_method: withdrawalMethod,
+          p_bank_account_snapshot: {
             bankCode: settings.bankCode,
             agency: settings.agency,
             accountNumber: settings.accountNumber,
@@ -243,49 +431,74 @@ export function RepassePage() {
           }
         });
 
-      if (withdrawError) throw withdrawError;
+      if (rpcError) {
+        console.error('Erro RPC:', rpcError);
 
-      // Atualizar saldo (diminuir)
-      const newBalance = balance - withdrawalAmount;
-      const { error: balanceError } = await supabase
-        .from('commerce_balances')
-        .upsert({
-          commerce_id: commerceId,
-          balance: newBalance,
-          updated_at: new Date()
-        }, {
-          onConflict: 'commerce_id'
-        });
+        throw new Error(
+          rpcError.message ||
+            'Erro ao processar saque.'
+        );
+      }
 
-      if (balanceError) throw balanceError;
+      if (!result?.success) {
+        throw new Error(
+          result?.error ||
+            'Erro ao processar saque.'
+        );
+      }
 
-      setBalance(newBalance);
+      // 🔧 CORREÇÃO: Usar o new_balance retornado pela RPC
+      if (result.new_balance !== undefined && result.new_balance !== null) {
+        setBalance(Number(result.new_balance));
+      } else {
+        // Fallback: buscar do banco se não veio na resposta
+        await fetchBalanceFromDatabase(commerceId);
+      }
 
-      setMessage({
-        type: 'success',
-        text: 'Saque solicitado com sucesso! O valor será creditado em até 2 dias úteis.'
-      });
-      setWithdrawalAmount(0);
-      
-      // Recarregar histórico
+      // Recarregar histórico de saques
       const { data: withdrawalsData } = await supabase
         .from('commerce_withdrawals')
         .select('*')
         .eq('commerce_id', commerceId)
-        .order('requested_at', { ascending: false });
+        .order('requested_at', {
+          ascending: false
+        });
 
       if (withdrawalsData) {
         setWithdrawals(withdrawalsData as Withdrawal[]);
       }
-      
-    } catch (error) {
+
+      setMessage({
+        type: 'success',
+        text: `Saque de R$ ${withdrawalAmount.toFixed(
+          2
+        )} solicitado com sucesso!`
+      });
+
+      setTimeout(() => {
+        setMessage(null);
+      }, 5000);
+
+      setWithdrawalAmount(0);
+    } catch (error: any) {
       console.error('Erro ao solicitar saque:', error);
-      setMessage({ type: 'error', text: 'Erro ao solicitar saque.' });
+
+      setMessage({
+        type: 'error',
+        text:
+          error.message ||
+          'Erro ao solicitar saque.'
+      });
     } finally {
+      setModalLoading(false);
       setWithdrawing(false);
+      setShowSaqueModal(false);
     }
   }
 
+  // ============================================================
+  // LOADING
+  // ============================================================
   if (loading) {
     return (
       <div className="max-w-4xl mx-auto p-6">
@@ -298,6 +511,9 @@ export function RepassePage() {
     );
   }
 
+  // ============================================================
+  // RENDER
+  // ============================================================
   return (
     <div className="max-w-4xl mx-auto p-6 space-y-6">
       <h1 className="text-2xl font-bold text-gray-900">Repasses e Saques</h1>
@@ -314,16 +530,18 @@ export function RepassePage() {
         </div>
       </div>
 
-      {/* Se dados bancários não completos */}
-      {!isBankAccountComplete ? (
+      {/* Se NÃO tem dados bancários OU está editando */}
+      {(!hasBankAccount || isEditingBankData) ? (
         <div className="bg-white rounded-lg shadow-sm border border-gray-200">
           <div className="p-6 border-b border-gray-200">
             <h2 className="text-xl font-semibold text-gray-900 flex items-center">
               <Lock className="h-5 w-5 mr-2 text-gray-500" />
-              Cadastro obrigatório
+              {!hasBankAccount ? 'Cadastro obrigatório' : 'Editar dados bancários'}
             </h2>
             <p className="mt-1 text-sm text-gray-500">
-              Antes de visualizar seu saldo e solicitar saques, você precisa cadastrar ao menos uma forma de recebimento.
+              {!hasBankAccount 
+                ? 'Antes de visualizar seu saldo e solicitar saques, você precisa cadastrar ao menos uma forma de recebimento.'
+                : 'Atualize seus dados bancários para continuar recebendo os saques.'}
             </p>
           </div>
           <div className="p-6">
@@ -387,14 +605,27 @@ export function RepassePage() {
                 />
                 <p className="mt-1 text-xs text-gray-500">Você pode preencher os dados bancários OU a chave Pix. Pelo menos um é necessário.</p>
               </div>
-              <button
-                onClick={savePayoutSettings}
-                disabled={saving || !isBankAccountComplete}
-                className="inline-flex items-center px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <Save className="h-4 w-4 mr-2" />
-                {saving ? 'Salvando...' : 'Salvar dados'}
-              </button>
+              <div className="flex gap-3">
+                <button
+                  onClick={savePayoutSettings}
+                  disabled={saving || !isBankAccountComplete}
+                  className="inline-flex items-center px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <Save className="h-4 w-4 mr-2" />
+                  {saving ? 'Salvando...' : 'Salvar dados'}
+                </button>
+                {hasBankAccount && (
+                  <button
+                    onClick={() => {
+                      setIsEditingBankData(false);
+                      fetchCommerceData();
+                    }}
+                    className="inline-flex items-center px-4 py-2 bg-gray-300 text-gray-700 rounded-md hover:bg-gray-400 transition-colors"
+                  >
+                    Cancelar
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -420,9 +651,10 @@ export function RepassePage() {
                 </div>
                 <button
                   onClick={() => recalcBalanceFromOrders()}
-                  className="text-sm text-orange-600 hover:text-orange-800"
+                  disabled={loading}
+                  className="text-sm text-orange-600 hover:text-orange-800 disabled:opacity-50"
                 >
-                  Atualizar
+                  {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Atualizar'}
                 </button>
               </div>
               <p className="mt-2 text-xs text-gray-500">
@@ -484,7 +716,7 @@ export function RepassePage() {
                 </div>
               </div>
               <button
-                onClick={requestWithdrawal}
+                onClick={handleRequestWithdrawal}
                 disabled={withdrawing || balance === null || balance <= 0}
                 className="inline-flex items-center px-4 py-2 bg-orange-600 text-white rounded-md hover:bg-orange-700 transition-colors disabled:opacity-50"
               >
@@ -536,7 +768,7 @@ export function RepassePage() {
           {/* Dados bancários cadastrados (resumo) */}
           <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
             <div className="flex items-start space-x-3">
-              <CheckCircle className="h-5 w-5 text-green-500 mt-0.5" />
+              <CheckCircle className="h-5 w-5 text-green-500 mt-0.5 flex-shrink-0" />
               <div className="text-sm text-gray-600 flex-1">
                 <p className="font-medium text-gray-900">Dados para recebimento</p>
                 {settings.pixKey && (
@@ -546,12 +778,10 @@ export function RepassePage() {
                   <p className="mt-1">Banco: {settings.bankCode} | Ag: {settings.agency} | Conta: {settings.accountNumber} ({settings.accountType === 'checking' ? 'Corrente' : 'Poupança'})</p>
                 )}
                 <button
-                  onClick={() => {
-                    setSettings({ bankCode: '', agency: '', accountNumber: '', accountType: 'checking', pixKey: '' });
-                    // Opcional: limpar no banco também
-                  }}
-                  className="mt-2 text-orange-600 hover:underline"
+                  onClick={() => setIsEditingBankData(true)}
+                  className="mt-2 text-orange-600 hover:text-orange-700 flex items-center gap-1"
                 >
+                  <Edit2 className="h-3 w-3" />
                   Alterar dados bancários
                 </button>
               </div>
@@ -567,6 +797,23 @@ export function RepassePage() {
           {message.text}
         </div>
       )}
+
+      {/* Modal de confirmação de saque */}
+      <SaqueModal
+        isOpen={showSaqueModal}
+        onClose={() => setShowSaqueModal(false)}
+        onConfirm={executeWithdrawal}
+        amount={withdrawalAmount}
+        method={withdrawalMethod}
+        pixKey={settings.pixKey}
+        bankInfo={{
+          bankCode: settings.bankCode,
+          agency: settings.agency,
+          accountNumber: settings.accountNumber,
+          accountType: settings.accountType
+        }}
+        isLoading={modalLoading}
+      />
     </div>
   );
 }

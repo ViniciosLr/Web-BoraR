@@ -1,6 +1,6 @@
 // src/components/commerce/ServiceTypesConfig.tsx
 import React, { useState } from 'react';
-import { Truck, Package, Utensils, Save, Zap, AlertCircle } from 'lucide-react';
+import { Truck, Package, Utensils, Save, Zap, AlertCircle, Info } from 'lucide-react';
 
 interface ServiceType {
   id: string;
@@ -9,8 +9,8 @@ interface ServiceType {
   is_active: boolean;
   min_order_value?: number;
   delivery_fee?: number;
-  auto_request_motoboy?: boolean; // NOVO: automação de delivery
-  auto_accept_motoboy?: boolean;  // NOVO: aceitar automaticamente o primeiro motoboy
+  auto_request_motoboy?: boolean;
+  auto_accept_motoboy?: boolean;
 }
 
 interface ServiceTypesConfigProps {
@@ -27,13 +27,13 @@ const serviceIcons = {
 const serviceLabels = {
   delivery: 'Delivery',
   takeaway: 'Retirada no Local',
-  dine_in: 'Comer no Local',
+  dine_in: 'Consumir no Local',
 };
 
 const serviceDescriptions = {
-  delivery: 'Entregamos no endereço do cliente',
-  takeaway: 'Cliente retira o pedido no estabelecimento',
-  dine_in: 'Cliente consome no estabelecimento',
+  delivery: 'Entregas no endereço do cliente',
+  takeaway: 'O cliente retira o pedido no estabelecimento',
+  dine_in: 'O cliente consome no próprio estabelecimento',
 };
 
 export function ServiceTypesConfig({ services, onSave }: ServiceTypesConfigProps) {
@@ -158,7 +158,7 @@ export function ServiceTypesConfig({ services, onSave }: ServiceTypesConfigProps
                         >
                           <AlertCircle className="h-4 w-4 text-gray-400 cursor-help" />
                           {showTooltip === 'auto_delivery' && (
-                            <div className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 w-64 p-2 bg-gray-900 text-white text-xs rounded-lg shadow-lg z-10">
+                            <div className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 w-64 p-2 bg-gray-900text-white text-xs rounded-lg shadow-lg z-10">
                               Quando ativado, o sistema irá automaticamente:
                               <ul className="mt-1 list-disc list-inside">
                                 <li>Solicitar um motoboy quando o pedido ficar pronto</li>
@@ -203,6 +203,21 @@ export function ServiceTypesConfig({ services, onSave }: ServiceTypesConfigProps
                           </button>
                         </div>
 
+                        {/* Alerta importante sobre restrição de pagamento na automação */}
+                        {service.auto_request_motoboy && (
+                          <div className="bg-amber-50 border border-amber-200 rounded-md p-3 mt-2">
+                            <div className="flex items-start gap-2">
+                              <Info className="h-4 w-4 text-amber-600 mt-0.5 flex-shrink-0" />
+                              <div className="text-xs text-amber-800">
+                                <p className="font-medium mb-1">Atenção sobre a Automação:</p>
+                                <p>
+                                  Esta opção funciona <strong>apenas para pedidos com pagamento online e PIX</strong>, para que não haja problemas de logística de retorno ou necessidade de acréscimo em saldo/dinheiro físico com o motoboy.
+                                </p>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+
                         {/* Informação adicional quando ativado */}
                         {service.auto_request_motoboy && (
                           <div className="bg-blue-50 border border-blue-200 rounded-md p-3 mt-2">
@@ -211,7 +226,7 @@ export function ServiceTypesConfig({ services, onSave }: ServiceTypesConfigProps
                               <div className="text-xs text-blue-800">
                                 <p className="font-medium mb-1">Como vai funcionar:</p>
                                 <ol className="list-decimal list-inside space-y-1">
-                                  <li>Cliente faz o pedido online</li>
+                                  <li>Cliente faz o pedido online (PIX ou Cartão Online)</li>
                                   <li>Você prepara e marca como <strong>"Pronto"</strong></li>
                                   <li>Sistema automaticamente solicita um motoboy</li>
                                   <li>Motoboy aceita e vai até seu estabelecimento</li>
@@ -306,19 +321,22 @@ export function ServiceTypesConfig({ services, onSave }: ServiceTypesConfigProps
           ))}
         </div>
         
-        <div className="p-6 bg-gray-50 rounded-b-lg flex justify-between items-center">
-          <div className="text-sm text-gray-500">
-            {localServices.find(s => s.name === 'delivery' && s.auto_request_motoboy) ? (
-              <span className="flex items-center gap-1 text-green-600">
-                <Zap className="h-4 w-4" />
-                Automação de delivery ativada!
-              </span>
-            ) : (
-              <span className="flex items-center gap-1">
-                ⚙️ Configure a automação para agilizar as entregas
-              </span>
-            )}
+        <div className="p-6 bg-gray-50 rounded-b-lg flex justify-between items-center flex-wrap gap-3">
+          <div className="flex items-center gap-3 flex-wrap">
+            <div className="text-sm text-gray-500">
+              {localServices.find(s => s.name === 'delivery' && s.auto_request_motoboy) ? (
+                <span className="flex items-center gap-1 text-green-600">
+                  <Zap className="h-4 w-4" />
+                  Automação de delivery ativada!
+                </span>
+              ) : (
+                <span className="flex items-center gap-1">
+                  ⚙️ Configure a automação para agilizar as entregas
+                </span>
+              )}
+            </div>
           </div>
+          
           <button
             type="submit"
             className="inline-flex items-center px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors"

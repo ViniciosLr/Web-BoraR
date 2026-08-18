@@ -13,10 +13,11 @@ import {
   DollarSign,
   CreditCard,
   PieChart,
+  Ticket, // Adicionado ícone para cupons
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { supabase } from '../../lib/supabase';
-import logo from '../../assets/logo.png'; // Importando o logo
+import logo from '../../assets/logo.png';
 
 interface SidebarProps {
   isOpen: boolean;
@@ -73,19 +74,25 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
   };
 
   const navigationItems = [
+    // Rotas Comuns (Admin e Comerciante)
     { path: '/app', icon: Home, label: 'Dashboard', roles: ['admin', 'comerciante'] },
     { path: '/app/pedidos', icon: ShoppingBag, label: 'Pedidos', roles: ['admin', 'comerciante'] },
+    { path: '/app/configuracoes', icon: Settings, label: 'Configurações', roles: ['admin', 'comerciante'] },
+    
+    // Rotas exclusivas do Comerciante
     { path: '/app/produtos', icon: Package, label: 'Produtos', roles: ['comerciante'] },
     { path: '/app/repasse', icon: DollarSign, label: 'Saques', roles: ['comerciante'] },
-    { path: '/app/configuracoes', icon: Settings, label: 'Configurações', roles: ['admin', 'comerciante'] },
     { path: '/app/minha-assinatura', icon: CreditCard, label: 'Minha Assinatura', roles: ['comerciante'] },
-    // Rotas Admin
+    { path: '/app/cupons', icon: Ticket, label: 'Cupons', roles: ['comerciante'] }, // NOVA ROTA
+    
+    // Rotas exclusivas do Admin
     { path: '/admin/dashboard', icon: PieChart, label: 'Dashboard Admin', roles: ['admin'] },
     { path: '/admin/planos-comercios', icon: CreditCard, label: 'Planos e Comércios', roles: ['admin'] },
     { path: '/admin/comercios', icon: Store, label: 'Comércios', roles: ['admin'] },
     { path: '/admin/usuarios', icon: Users, label: 'Usuários', roles: ['admin'] },
     { path: '/admin/suporte', icon: Headphones, label: 'Suporte', roles: ['admin'] },
     { path: '/admin/pedidos', icon: ShoppingBag, label: 'Todos Pedidos', roles: ['admin'] },
+    { path: '/admin/cupons', icon: Ticket, label: 'Cupons', roles: ['admin'] }, // NOVA ROTA
   ];
 
   const filteredItems = navigationItems.filter(item => 

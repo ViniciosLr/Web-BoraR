@@ -15,6 +15,9 @@ import {
   CheckCircle,
   XCircle,
   Bell,
+  Power,
+  AlertTriangle,
+  Store,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
@@ -75,8 +78,86 @@ export function Dashboard() {
   // Estado para novos pedidos (notificações)
   const [newOrders, setNewOrders] = useState<Order[]>([]);
 
+  // Estado para controle de abertura/fechamento (true = aberto, false = fechado)
+  const [isActive, setIsActive] = useState<boolean>(true);
+  const [updatingStatus, setUpdatingStatus] = useState(false);
+  const [showStatusToast, setShowStatusToast] = useState(false);
+  const [toastMessage, setToastMessage] = useState('');
+  const [toastType, setToastType] = useState<'success' | 'error' | 'warning'>('success');
+  const [operationMode, setOperationMode] = useState<'manual' | 'automatic'>('manual');
+
   const { user } = useAuth();
   const { commerce, loading: commerceLoading, createCommerce } = useCommerce();
+
+  // Buscar status active e modo de operação
+  const fetchCommerceStatus = async () => {
+    if (!commerce?.id) return;
+
+    try {
+      const { data, error } = await supabase
+        .from('commerces')
+        .select('is_active, operation_mode')
+        .eq('id', commerce.id)
+        .single();
+
+      if (error) throw error;
+      
+      setIsActive(data?.is_active ?? true);
+      setOperationMode(data?.operation_mode ?? 'manual');
+    } catch (error) {
+      console.error('Error fetching commerce status:', error);
+    }
+  };
+
+  // Alternar status (Abrir/Fechar) alterando is_active
+  const toggleCommerceStatus = async () => {
+    if (!commerce?.id || operationMode !== 'manual') return;
+
+    setUpdatingStatus(true);
+    const newStatus = !isActive; // Inverte o estado atual (true <-> false)
+    
+    try {
+      const { error } = await supabase
+        .from('commerces')
+        .update({ 
+          is_active: newStatus,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', commerce.id);
+
+      if (error) throw error;
+      
+      setIsActive(newStatus);
+      
+      if (!newStatus) {
+        setToastMessage('🔴 Estabelecimento FECHADO! Você não receberá novos pedidos.');
+        setToastType('warning');
+      } else {
+        setToastMessage('🟢 Estabelecimento ABERTO! Você voltará a receber pedidos.');
+        setToastType('success');
+      }
+      setShowStatusToast(true);
+      
+      setTimeout(() => setShowStatusToast(false), 3000);
+      
+    } catch (error) {
+      console.error('Error toggling status:', error);
+      setToastMessage('Erro ao alterar o status do estabelecimento.');
+      setToastType('error');
+      setShowStatusToast(true);
+      setTimeout(() => setShowStatusToast(false), 3000);
+    } finally {
+      setUpdatingStatus(false);
+    }
+  };
+
+  // Verificar se está aceitando pedidos
+  const isAcceptingOrders = (): boolean => {
+    if (operationMode === 'manual') {
+      return isActive;
+    }
+    return true;
+  };
 
   // Buscar quantidade de motoboys online
   const fetchMotoboysOnline = async () => {
@@ -269,18 +350,19 @@ export function Dashboard() {
     }
   };
 
-  // Limpeza de canais realtime
+  // Carregar dados iniciais
   useEffect(() => {
     if (!commerceLoading) {
       if (commerce || user?.role === 'admin') {
         fetchDashboardData();
+        fetchCommerceStatus();
       } else {
         setLoading(false);
       }
     }
   }, [commerce, commerceLoading, user]);
 
-  // Realtime para novos pedidos (já existente)
+  // Realtime para novos pedidos
   useRealtime({
     table: 'pedidos',
     event: 'INSERT',
@@ -307,7 +389,7 @@ export function Dashboard() {
     },
   });
 
-  // Inscrição realtime dedicada para notificações (com detalhes completos)
+  // Inscrição realtime para notificações
   useEffect(() => {
     if (!commerce?.id) return;
 
@@ -322,11 +404,21 @@ export function Dashboard() {
           filter: `commerce_id=eq.${commerce.id}`,
         },
         async (payload) => {
+          if (operationMode === 'manual' && !isActive) {
+            console.log('Estabelecimento fechado - novo pedido rejeitado');
+            await supabase
+              .from('pedidos')
+              .update({ 
+                status: 'cancelado', 
+                cancel_reason: 'Estabelecimento fechado manualmente',
+                cancelled_at: new Date().toISOString()
+              })
+              .eq('id', payload.new.id);
+            return;
+          }
+          
           const fullOrder = await fetchOrderWithDetails(payload.new.id);
           if (fullOrder) {
-            // Tocar som de notificação (opcional)
-            // const audio = new Audio('/sounds/notification.mp3');
-            // audio.play().catch(() => {});
             setNewOrders((prev) => [fullOrder, ...prev]);
           }
         }
@@ -336,7 +428,7 @@ export function Dashboard() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [commerce?.id]);
+  }, [commerce?.id, operationMode, isActive]);
 
   const handleCreateCommerce = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -543,16 +635,139 @@ export function Dashboard() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900">Dashboard</h1>
-        <p className="text-gray-600">
-          {user?.role === 'admin' ? 'Visão geral do sistema' : 'Visão geral do seu negócio'}
-        </p>
+      {/* Toast de notificação */}
+      {showStatusToast && (
+        <div className="fixed top-20 right-4 z-50 animate-slide-in-right">
+          <div className={`
+            flex items-center gap-3 px-4 py-3 rounded-lg shadow-lg
+            ${toastType === 'success' ? 'bg-green-500' : toastType === 'warning' ? 'bg-orange-500' : 'bg-red-500'}
+            text-white
+          `}>
+            {toastType === 'success' && <CheckCircle className="h-5 w-5" />}
+            {toastType === 'warning' && <AlertTriangle className="h-5 w-5" />}
+            {toastType === 'error' && <XCircle className="h-5 w-5" />}
+            <span className="text-sm font-medium">{toastMessage}</span>
+          </div>
+        </div>
+      )}
+
+      {/* Header com Botão de Status (Aparece SOMENTE se o modo for manual) */}
+      <div className="flex justify-between items-start flex-wrap gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900">Dashboard</h1>
+          <p className="text-gray-600">
+            {user?.role === 'admin' ? 'Visão geral do sistema' : 'Visão geral do seu negócio'}
+          </p>
+        </div>
+
+        {/* BOTÃO DE ABRIR/FECHAR ESTABELECIMENTO (Apenas no Modo Manual) */}
+        {user?.role === 'comerciante' && commerce && operationMode === 'manual' && (
+          <div className="flex flex-col items-end gap-3">
+            <button
+              onClick={toggleCommerceStatus}
+              disabled={updatingStatus}
+              className={`
+                group relative flex items-center gap-3 px-6 py-3 rounded-xl font-bold text-white
+                transition-all duration-300 transform hover:scale-105 active:scale-95
+                shadow-lg hover:shadow-xl
+                ${!isActive 
+                  ? 'bg-gradient-to-r from-green-500 to-green-600 hover:from-green-600 hover:to-green-700' 
+                  : 'bg-gradient-to-r from-red-500 to-red-600 hover:from-red-600 hover:to-red-700'
+                }
+                disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none
+              `}
+            >
+              <div className={`
+                transition-all duration-300
+                ${updatingStatus ? 'animate-spin' : ''}
+              `}>
+                {updatingStatus ? (
+                  <LoadingSpinner size="sm" />
+                ) : (
+                  <Power className={`
+                    h-5 w-5 transition-all duration-300
+                    ${isActive ? 'animate-pulse' : ''}
+                  `} />
+                )}
+              </div>
+              
+              <span className="text-base">
+                {updatingStatus 
+                  ? 'Alterando...' 
+                  : !isActive 
+                    ? 'Abrir Estabelecimento' 
+                    : 'Fechar Estabelecimento'
+                }
+              </span>
+              
+              <div className="absolute inset-0 rounded-xl bg-white opacity-0 group-hover:opacity-20 transition-opacity duration-300" />
+            </button>
+
+            <div className={`
+              flex items-center gap-3 px-4 py-2 rounded-lg border transition-all duration-300
+              ${!isActive 
+                ? 'bg-red-50 border-red-200 shadow-sm' 
+                : 'bg-green-50 border-green-200 shadow-sm'
+              }
+            `}>
+              <div className="relative">
+                <div className={`
+                  w-3 h-3 rounded-full transition-all duration-300
+                  ${!isActive ? 'bg-red-500' : 'bg-green-500'}
+                `} />
+                <div className={`
+                  absolute inset-0 w-3 h-3 rounded-full animate-ping opacity-75
+                  ${!isActive ? 'bg-red-500' : 'bg-green-500'}
+                `} />
+              </div>
+              
+              <Store className={`
+                h-4 w-4 transition-colors duration-300
+                ${!isActive ? 'text-red-500' : 'text-green-500'}
+              `} />
+              
+              <span className={`
+                text-sm font-semibold transition-colors duration-300
+                ${!isActive ? 'text-red-700' : 'text-green-700'}
+              `}>
+                {!isActive ? '🔴 FECHADO' : '🟢 ABERTO'}
+              </span>
+              
+              <span className="text-xs text-gray-500">
+                {!isActive 
+                  ? 'Não recebendo pedidos' 
+                  : 'Recebendo pedidos normalmente'
+                }
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* MODO AUTOMÁTICO (O botão de abrir/fechar some e exibe este aviso) */}
+        {user?.role === 'comerciante' && commerce && operationMode === 'automatic' && (
+          <div className="flex flex-col items-end gap-2">
+            <div className="flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-50 border border-blue-200">
+              <div className="w-2 h-2 rounded-full bg-blue-500 animate-pulse" />
+              <span className="text-sm font-semibold text-blue-700">
+                🤖 Modo Automático Ativo
+              </span>
+              <span className="text-xs text-blue-600">
+                (Controlado pelo horário comercial)
+              </span>
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* Estimador de Tempo de Entrega - Card Principal */}
+      {/* Estimador de Tempo de Entrega */}
       {user?.role === 'comerciante' && (
-        <div className="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-lg shadow-sm border border-blue-200 p-6">
+        <div className={`
+          rounded-lg shadow-sm border p-6 transition-all duration-300
+          ${isAcceptingOrders() && operationMode === 'manual' && isActive
+            ? 'bg-gradient-to-r from-blue-50 to-indigo-50 border-blue-200' 
+            : 'bg-gray-50 border-gray-200 opacity-90'
+          }
+        `}>
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
               <Timer className="h-5 w-5 text-blue-600" />
@@ -563,9 +778,17 @@ export function Dashboard() {
             </span>
           </div>
 
+          {!isAcceptingOrders() && operationMode === 'manual' && !isActive && (
+            <div className="mb-4 p-3 bg-orange-50 rounded-lg border border-orange-200 animate-pulse">
+              <p className="text-sm text-orange-800 flex items-center gap-2">
+                <AlertCircle className="h-4 w-4" />
+                ⚠️ Estabelecimento FECHADO - Novos pedidos não serão aceitos
+              </p>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-            {/* Tempo Total Estimado */}
-            <div className="bg-white rounded-lg p-4 shadow-sm">
+            <div className="bg-white rounded-lg p-4 shadow-sm transition-all hover:shadow-md">
               <p className="text-sm text-gray-500 mb-1">Tempo Total Estimado</p>
               <p className={`text-3xl font-bold ${getTimeStatusColor(deliveryEstimate.estimatedTotalTime)}`}>
                 {formatTime(deliveryEstimate.estimatedTotalTime)}
@@ -573,8 +796,7 @@ export function Dashboard() {
               <p className="text-xs text-gray-400 mt-1">até a entrega</p>
             </div>
 
-            {/* Tempo de Preparo */}
-            <div className="bg-white rounded-lg p-4 shadow-sm">
+            <div className="bg-white rounded-lg p-4 shadow-sm transition-all hover:shadow-md">
               <div className="flex items-center gap-2 mb-1">
                 <ChefHat className="h-4 w-4 text-orange-500" />
                 <p className="text-sm text-gray-500">Tempo de Preparo</p>
@@ -587,8 +809,7 @@ export function Dashboard() {
               </p>
             </div>
 
-            {/* Tempo de Entrega */}
-            <div className="bg-white rounded-lg p-4 shadow-sm">
+            <div className="bg-white rounded-lg p-4 shadow-sm transition-all hover:shadow-md">
               <div className="flex items-center gap-2 mb-1">
                 <Bike className="h-4 w-4 text-green-500" />
                 <p className="text-sm text-gray-500">Tempo de Entrega</p>
@@ -601,8 +822,7 @@ export function Dashboard() {
               </p>
             </div>
 
-            {/* Status da Fila */}
-            <div className="bg-white rounded-lg p-4 shadow-sm">
+            <div className="bg-white rounded-lg p-4 shadow-sm transition-all hover:shadow-md">
               <div className="flex items-center gap-2 mb-1">
                 <Users className="h-4 w-4 text-purple-500" />
                 <p className="text-sm text-gray-500">Status da Fila</p>
@@ -616,8 +836,7 @@ export function Dashboard() {
             </div>
           </div>
 
-          {/* Informações adicionais */}
-          <div className="mt-4 flex items-center justify-between text-sm">
+          <div className="mt-4 flex items-center justify-between text-sm flex-wrap gap-2">
             <div className="flex items-center gap-4">
               <span className="flex items-center gap-1">
                 <Bike className="h-4 w-4 text-blue-500" />
@@ -641,7 +860,6 @@ export function Dashboard() {
             )}
           </div>
 
-          {/* Explicação do cálculo */}
           <div className="mt-4 p-3 bg-blue-50 rounded-lg border border-blue-100">
             <p className="text-xs text-gray-600">
               <strong>Como calculamos:</strong> Cada pedido leva em média {deliveryEstimate.avgPrepTimePerOrder} minutos para ficar pronto. 
@@ -654,7 +872,7 @@ export function Dashboard() {
 
       {/* Stats Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
+        <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6 transition-all hover:shadow-md">
           <div className="flex items-center">
             <ShoppingBag className="h-12 w-12 text-blue-600" />
             <div className="ml-4">
@@ -664,7 +882,7 @@ export function Dashboard() {
           </div>
         </div>
 
-        <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
+        <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6 transition-all hover:shadow-md">
           <div className="flex items-center">
             <Clock className="h-12 w-12 text-yellow-600" />
             <div className="ml-4">
@@ -674,7 +892,7 @@ export function Dashboard() {
           </div>
         </div>
 
-        <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
+        <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6 transition-all hover:shadow-md">
           <div className="flex items-center">
             <Package className="h-12 w-12 text-green-600" />
             <div className="ml-4">
@@ -684,7 +902,7 @@ export function Dashboard() {
           </div>
         </div>
 
-        <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
+        <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6 transition-all hover:shadow-md">
           <div className="flex items-center">
             <DollarSign className="h-12 w-12 text-green-600" />
             <div className="ml-4">
@@ -696,7 +914,7 @@ export function Dashboard() {
           </div>
         </div>
 
-        <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
+        <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6 transition-all hover:shadow-md">
           <div className="flex items-center">
             <TrendingUp className="h-12 w-12 text-blue-600" />
             <div className="ml-4">
@@ -708,7 +926,7 @@ export function Dashboard() {
           </div>
         </div>
 
-        <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
+        <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6 transition-all hover:shadow-md">
           <div className="flex items-center">
             <Users className="h-12 w-12 text-purple-600" />
             <div className="ml-4">
@@ -747,7 +965,7 @@ export function Dashboard() {
             </thead>
             <tbody className="bg-white divide-y divide-gray-200">
               {recentOrders.map((order) => (
-                <tr key={order.id}>
+                <tr key={order.id} className="hover:bg-gray-50 transition-colors">
                   <td className="px-6 py-4 whitespace-nowrap">
                     <div>
                       <div className="text-sm font-medium text-gray-900">
@@ -770,7 +988,7 @@ export function Dashboard() {
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap">
                     <span
-                      className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${
+                      className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full transition-all ${
                         statusColors[order.status as keyof typeof statusColors] || 'bg-gray-100 text-gray-800'
                       }`}
                     >
@@ -794,16 +1012,16 @@ export function Dashboard() {
         </div>
       </div>
 
-      {/* Notificações de novos pedidos (fixo no canto inferior direito) */}
+      {/* Notificações de novos pedidos */}
       <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-3 max-w-sm w-full">
         {newOrders.map((order) => (
           <div
             key={order.id}
-            className="bg-white border border-green-200 shadow-lg rounded-lg p-4 animate-slide-in-right"
+            className="bg-white border-l-4 border-green-500 shadow-lg rounded-lg p-4 animate-slide-in-right hover:shadow-xl transition-shadow"
           >
             <button
               onClick={() => dismissNotification(order.id)}
-              className="absolute top-2 right-2 text-gray-400 hover:text-gray-600"
+              className="absolute top-2 right-2 text-gray-400 hover:text-gray-600 transition-colors"
             >
               <XCircle className="h-4 w-4" />
             </button>
@@ -830,14 +1048,14 @@ export function Dashboard() {
                 <div className="mt-3 flex gap-2">
                   <button
                     onClick={() => handleAcceptOrder(order.id)}
-                    className="flex-1 flex items-center justify-center gap-1 px-3 py-1.5 text-xs font-medium text-white bg-green-600 hover:bg-green-700 rounded-md transition-colors"
+                    className="flex-1 flex items-center justify-center gap-1 px-3 py-1.5 text-xs font-medium text-white bg-green-600 hover:bg-green-700 rounded-md transition-all transform hover:scale-105"
                   >
                     <CheckCircle className="h-3.5 w-3.5" />
                     Aceitar
                   </button>
                   <button
                     onClick={() => handleRejectOrder(order.id)}
-                    className="flex-1 flex items-center justify-center gap-1 px-3 py-1.5 text-xs font-medium text-white bg-red-500 hover:bg-red-600 rounded-md transition-colors"
+                    className="flex-1 flex items-center justify-center gap-1 px-3 py-1.5 text-xs font-medium text-white bg-red-500 hover:bg-red-600 rounded-md transition-all transform hover:scale-105"
                   >
                     <XCircle className="h-3.5 w-3.5" />
                     Recusar
@@ -849,7 +1067,7 @@ export function Dashboard() {
         ))}
       </div>
 
-      {/* Animação CSS */}
+      {/* Animações CSS */}
       <style>{`
         @keyframes slideInRight {
           from {
@@ -861,8 +1079,34 @@ export function Dashboard() {
             opacity: 1;
           }
         }
+        @keyframes slideInDown {
+          from {
+            transform: translateY(-100%);
+            opacity: 0;
+          }
+          to {
+            transform: translateY(0);
+            opacity: 1;
+          }
+        }
+        @keyframes pulse {
+          0%, 100% {
+            transform: scale(1);
+            opacity: 1;
+          }
+          50% {
+            transform: scale(1.1);
+            opacity: 0.7;
+          }
+        }
         .animate-slide-in-right {
           animation: slideInRight 0.3s ease-out;
+        }
+        .animate-slide-in-down {
+          animation: slideInDown 0.3s ease-out;
+        }
+        .animate-pulse {
+          animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
         }
       `}</style>
     </div>

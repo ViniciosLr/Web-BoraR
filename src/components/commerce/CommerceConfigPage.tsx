@@ -31,10 +31,11 @@ export function CommerceConfigPage({ commerceId }: CommerceConfigPageProps) {
     setTimeout(() => setSuccessMessage(null), 3000);
   };
 
-  const handleSaveBusinessHours = async (opening: string | null, closing: string | null) => {
-    const result = await saveBusinessHours(opening, closing);
+  // 🛠️ CORRIGIDO: Agora recebe o 'mode' e repassa para o hook
+  const handleSaveBusinessHours = async (opening: string | null, closing: string | null, mode: 'manual' | 'automatic') => {
+    const result = await saveBusinessHours(opening, closing, mode);
     if (result.success) {
-      showSuccess('Horário de funcionamento atualizado com sucesso!');
+      showSuccess('Configurações de funcionamento atualizadas com sucesso!');
     } else {
       alert(`Erro: ${result.error}`);
     }
@@ -84,7 +85,6 @@ export function CommerceConfigPage({ commerceId }: CommerceConfigPageProps) {
     { id: 'certificates', label: 'Certificados' },
   ];
 
-  // Converter service_config para formato esperado pelo componente
   const getServiceTypes = () => {
     if (!config?.service_config) return [];
 
@@ -155,8 +155,10 @@ export function CommerceConfigPage({ commerceId }: CommerceConfigPageProps) {
       <div className="mt-6">
         {activeTab === 'hours' && (
           <BusinessHoursConfig
+            commerceId={commerceId}
             openingTime={config?.opening_time}
             closingTime={config?.closing_time}
+            operationMode={config?.operation_mode || 'manual'}
             onSave={handleSaveBusinessHours}
           />
         )}
